@@ -139,6 +139,61 @@ class RaygunClientTest extends TestCase
         );
     }
 
+    public function testGetFilteredParamsFiltersValuesUnderMatchingArrayKey()
+    {
+        $this->client->setFilterParams(array('card' => true, 'password' => true));
+        $message = $this->getEmptyMessage();
+        $message->Details->Request->Form = array(
+            'password' => 'hunter2',
+            'card' => array(
+                'number' => '4111111111111111',
+                'cvc' => '123',
+                'expiry' => array('month' => '12', 'year' => '2030'),
+            ),
+            'name' => 'Jane',
+        );
+        $message->Details->UserCustomData = array(
+            'card' => array('number' => '4111111111111111'),
+        );
+
+        $filteredMessage = $this->client->filterParamsFromMessage($message);
+        $this->assertEquals(
+            array(
+                'password' => '[filtered]',
+                'card' => array(
+                    'number' => '[filtered]',
+                    'cvc' => '[filtered]',
+                    'expiry' => array('month' => '[filtered]', 'year' => '[filtered]'),
+                ),
+                'name' => 'Jane',
+            ),
+            $filteredMessage->Details->Request->Form
+        );
+        $this->assertEquals(
+            array('card' => array('number' => '[filtered]')),
+            $filteredMessage->Details->UserCustomData
+        );
+    }
+
+    public function testGetFilteredParamsAppliesCustomFunctionToValuesUnderMatchingArrayKey()
+    {
+        $this->client->setFilterParams(array(
+            'card' => function ($key, $val) {
+                return strrev($val);
+            },
+        ));
+        $message = $this->getEmptyMessage();
+        $message->Details->Request->Form = array(
+            'card' => array('number' => '1234', 'cvc' => '567'),
+        );
+
+        $filteredMessage = $this->client->filterParamsFromMessage($message);
+        $this->assertEquals(
+            array('card' => array('number' => '4321', 'cvc' => '765')),
+            $filteredMessage->Details->Request->Form
+        );
+    }
+
     public function testFilterAllFormValues()
     {
         $this->client->setFilterParams(array());

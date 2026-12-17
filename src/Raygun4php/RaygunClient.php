@@ -414,9 +414,27 @@ class RaygunClient
                     (strpos($filterKey, '/') === 0 && preg_match($filterKey, $key))
                     || (strpos($filterKey, '/') === false && strtolower($filterKey) == strtolower($key))
                 ) {
-                    $val = $filterFn($key, $val);
+                    if (is_array($val)) {
+                        // The matching key holds an array, so filter every value below it
+                        array_walk_recursive($val, function (&$childVal, $childKey) use ($filterFn) {
+                            $childVal = $filterFn($childKey, $childVal);
+                        });
+                    } else {
+                        $val = $filterFn($key, $val);
+                    }
                 }
             }
+        };
+
+        // Like array_walk_recursive, but also checks keys that hold arrays before descending into them
+        $walkRecursiveFn = function (&$data) use (&$walkRecursiveFn, $walkFn) {
+            foreach ($data as $key => &$val) {
+                $walkFn($val, $key);
+                if (is_array($val)) {
+                    $walkRecursiveFn($val);
+                }
+            }
+            unset($val);
         };
 
         // Filter form values
@@ -429,16 +447,16 @@ class RaygunClient
                 array_walk_recursive($message->Details->Request->Form, $filterAllDataFn);
             } else {
                 // Filter only form values that match a filter param.
-                array_walk_recursive($message->Details->Request->Form, $walkFn);
+                $walkRecursiveFn($message->Details->Request->Form);
             }
         }
 
         if ($message->Details->Request->Headers) {
-            array_walk_recursive($message->Details->Request->Headers, $walkFn);
+            $walkRecursiveFn($message->Details->Request->Headers);
         }
 
         if ($message->Details->Request->Data) {
-            array_walk_recursive($message->Details->Request->Data, $walkFn);
+            $walkRecursiveFn($message->Details->Request->Data);
         }
 
         if ($message->Details->Request->IpAddress) {
@@ -446,7 +464,7 @@ class RaygunClient
         }
 
         if ($message->Details->UserCustomData) {
-            array_walk_recursive($message->Details->UserCustomData, $walkFn);
+            $walkRecursiveFn($message->Details->UserCustomData);
         }
 
         // Unset raw HTTP data since we can't accurately filter it
